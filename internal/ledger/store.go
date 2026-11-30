@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,12 +66,25 @@ func (s *Store) Load() ([]Item, error) {
 	if len(raw) == 0 {
 		return []Item{}, nil
 	}
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, errors.New("data file is corrupted: file is null")
+	}
 	var f fileFormat
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("data file is corrupted: %w", err)
 	}
 	if f.Items == nil {
 		return []Item{}, nil
+	}
+	seen := make(map[string]bool, len(f.Items))
+	for i := range f.Items {
+		if err := f.Items[i].Validate(); err != nil {
+			return nil, fmt.Errorf("data file is corrupted: item %d (%q): %w", i, f.Items[i].Name, err)
+		}
+		if seen[f.Items[i].ID] {
+			return nil, fmt.Errorf("data file is corrupted: duplicate item ID %q at item %d", f.Items[i].ID, i)
+		}
+		seen[f.Items[i].ID] = true
 	}
 	return f.Items, nil
 }

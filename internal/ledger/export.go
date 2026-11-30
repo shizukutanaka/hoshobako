@@ -29,6 +29,13 @@ func ImportJSON(raw []byte) ([]Item, error) {
 			f.Items[i].ID = NewID()
 		}
 	}
+	seen := make(map[string]bool, len(f.Items))
+	for i := range f.Items {
+		if seen[f.Items[i].ID] {
+			return nil, fmt.Errorf("duplicate item ID %q at item %d", f.Items[i].ID, i)
+		}
+		seen[f.Items[i].ID] = true
+	}
 	if f.Items == nil {
 		return []Item{}, nil
 	}
