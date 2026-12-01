@@ -81,6 +81,9 @@ func (s *Store) Load() ([]Item, error) {
 		if err := f.Items[i].Validate(); err != nil {
 			return nil, fmt.Errorf("data file is corrupted: item %d (%q): %w", i, f.Items[i].Name, err)
 		}
+		if f.Items[i].ID == "" {
+			return nil, fmt.Errorf("data file is corrupted: item %d has an empty ID", i)
+		}
 		if seen[f.Items[i].ID] {
 			return nil, fmt.Errorf("data file is corrupted: duplicate item ID %q at item %d", f.Items[i].ID, i)
 		}
