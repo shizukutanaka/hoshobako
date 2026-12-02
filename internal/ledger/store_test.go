@@ -69,6 +69,11 @@ func TestLoadRejectsDuplicateIDs(t *testing.T) {
 	requireCorruptedLoad(t, `{"version":1,"items":[{"name":"Milk","category":"food","expires":"2027-01-01"},{"name":"Bread","category":"food","expires":"2027-01-02"}]}`)
 }
 
+func TestLoadRejectsEmptyID(t *testing.T) {
+	requireCorruptedLoad(t, `{"version":1,"items":[{"id":"","name":"Milk","category":"food","expires":"2027-01-01"}]}`)
+	requireCorruptedLoad(t, `{"version":1,"items":[{"name":"Milk","category":"food","expires":"2027-01-01"}]}`)
+}
+
 func TestLoadValidFile(t *testing.T) {
 	s := loadTestStore(t, `{"version":1,"items":[{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01"}]}`)
 	items, err := s.Load()
