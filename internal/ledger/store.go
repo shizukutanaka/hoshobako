@@ -73,6 +73,9 @@ func (s *Store) Load() ([]Item, error) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("data file is corrupted: %w", err)
 	}
+	if f.Version != 1 {
+		return nil, fmt.Errorf("data file is corrupted: unsupported format version %d", f.Version)
+	}
 	if f.Items == nil {
 		return []Item{}, nil
 	}
