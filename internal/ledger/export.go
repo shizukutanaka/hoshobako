@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -17,9 +18,15 @@ func ExportJSON(items []Item) ([]byte, error) {
 
 // ImportJSON parses an exported (or backed-up) ledger file.
 func ImportJSON(raw []byte) ([]Item, error) {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, errors.New("not a Hoshobako JSON file: file is null")
+	}
 	var f fileFormat
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("not a Hoshobako JSON file: %w", err)
+	}
+	if f.Version != 1 {
+		return nil, fmt.Errorf("not a Hoshobako JSON file: unsupported format version %d", f.Version)
 	}
 	for i := range f.Items {
 		if err := f.Items[i].Validate(); err != nil {

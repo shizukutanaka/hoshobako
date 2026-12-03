@@ -85,6 +85,80 @@ func TestLoadValidFile(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnsupportedFormatVersion(t *testing.T) {
+	item := `{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01"}`
+	cases := []struct {
+		name     string
+		contents string
+		want     string
+	}{
+		{"version 99", `{"version":99,"items":[` + item + `]}`, "unsupported format version 99"},
+		{"version -1", `{"version":-1,"items":[` + item + `]}`, "unsupported format version -1"},
+		{"missing version", `{"items":[` + item + `]}`, "unsupported format version 0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := loadTestStore(t, tc.contents).Load()
+			if err == nil {
+				t.Fatalf("Load(%q) succeeded, want corruption error", tc.contents)
+			}
+			if !strings.Contains(err.Error(), "data file is corrupted") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %q, want corruption error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestImportJSONRejectsNullDocument(t *testing.T) {
+	_, err := ImportJSON([]byte(" \n\tnull\n"))
+	if err == nil {
+		t.Fatal("ImportJSON accepted a null document")
+	}
+	if !strings.Contains(err.Error(), "not a Hoshobako JSON file") {
+		t.Fatalf("ImportJSON error = %q, want Hoshobako JSON format error", err)
+	}
+}
+
+func TestImportJSONRejectsUnsupportedFormatVersion(t *testing.T) {
+	item := `{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01"}`
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"version 99", `{"version":99,"items":[` + item + `]}`, "unsupported format version 99"},
+		{"missing version", `{"items":[` + item + `]}`, "unsupported format version 0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ImportJSON([]byte(tc.raw))
+			if err == nil {
+				t.Fatalf("ImportJSON(%q) succeeded, want format error", tc.raw)
+			}
+			if !strings.Contains(err.Error(), "not a Hoshobako JSON file") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ImportJSON error = %q, want format error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestVersion1FileLoadsThroughLoadAndImportJSON(t *testing.T) {
+	raw := `{"version":1,"items":[{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01"}]}`
+	loaded, err := loadTestStore(t, raw).Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	imported, err := ImportJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ImportJSON: %v", err)
+	}
+	for name, items := range map[string][]Item{"Load": loaded, "ImportJSON": imported} {
+		if len(items) != 1 || items[0].ID != "ok1" || items[0].Name != "Milk" {
+			t.Fatalf("%s returned %+v", name, items)
+		}
+	}
+}
+
 func TestImportJSONRejectsDuplicateIDs(t *testing.T) {
 	raw := []byte(`{"version":1,"items":[{"id":"dup","name":"Milk","category":"food","expires":"2027-01-01"},{"id":"dup","name":"Bread","category":"food","expires":"2027-01-02"}]}`)
 	if _, err := ImportJSON(raw); err == nil {
