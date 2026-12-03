@@ -196,3 +196,20 @@ func TestDueOrdering(t *testing.T) {
 		t.Fatalf("Due order = %s, %s; want gone, soon", due[0].Name, due[1].Name)
 	}
 }
+
+func TestExportICSNoCRInjection(t *testing.T) {
+	items := []Item{{
+		ID: "abc123\r\nX-FORGED: 1", Name: "Warranty\r\nSUMMARY: forged", Category: CategoryWarranty,
+		Store: "Shop\rBranch", Notes: "line1\rline2", Expires: "2027-01-15",
+	}}
+	ics := string(ExportICS(items, mustDate(t, "2026-11-22")))
+	// Every CR in the output must be part of a CRLF line ending.
+	for i := 0; i < len(ics); i++ {
+		if ics[i] == '\r' && (i+1 >= len(ics) || ics[i+1] != '\n') {
+			t.Fatalf("bare CR at offset %d in ICS output: %q", i, ics)
+		}
+	}
+	if strings.Contains(ics, "\r\nSUMMARY: forged") {
+		t.Fatalf("injected SUMMARY line present: %q", ics)
+	}
+}

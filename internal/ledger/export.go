@@ -69,7 +69,7 @@ func ExportCSV(items []Item) ([]byte, error) {
 }
 
 func icsEscape(s string) string {
-	r := strings.NewReplacer("\\", "\\\\", ";", "\\;", ",", "\\,", "\n", "\\n")
+	r := strings.NewReplacer("\\", "\\\\", ";", "\\;", ",", "\\,", "\r\n", "\\n", "\r", "\\n", "\n", "\\n")
 	return r.Replace(s)
 }
 
@@ -87,7 +87,7 @@ func ExportICS(items []Item, now time.Time) []byte {
 			continue
 		}
 		fmt.Fprintf(&b, "BEGIN:VEVENT\r\nUID:hoshobako-%s@local\r\nDTSTAMP:%s\r\nDTSTART;VALUE=DATE:%s\r\nSUMMARY:%s\r\n",
-			it.ID, stamp, exp.Format("20060102"), icsEscape("Expires: "+it.Name))
+			icsEscape(it.ID), stamp, exp.Format("20060102"), icsEscape("Expires: "+it.Name))
 		desc := fmt.Sprintf("Category: %s", it.Category)
 		if it.Store != "" {
 			desc += "\nStore: " + it.Store
