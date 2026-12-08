@@ -49,6 +49,22 @@ func ImportJSON(raw []byte) ([]Item, error) {
 	return f.Items, nil
 }
 
+// neutralizeCSVCell keeps a user-supplied cell from being read as a
+// formula when the CSV is opened in a spreadsheet: a cell whose first
+// non-blank character is one of = + - @ is prefixed with an
+// apostrophe, which spreadsheet apps treat as a text marker.
+func neutralizeCSVCell(s string) string {
+	t := strings.TrimLeft(s, " \t\r")
+	if t == "" {
+		return s
+	}
+	switch t[0] {
+	case '=', '+', '-', '@':
+		return "'" + s
+	}
+	return s
+}
+
 // ExportCSV renders the ledger as CSV with a stable column set.
 func ExportCSV(items []Item) ([]byte, error) {
 	var buf bytes.Buffer
@@ -66,7 +82,7 @@ func ExportCSV(items []Item) ([]byte, error) {
 		if it.Months > 0 {
 			months = fmt.Sprint(it.Months)
 		}
-		rec := []string{it.Name, string(it.Category), it.Store, it.Model, it.Price, it.Purchased, months, exp, it.Notes}
+		rec := []string{neutralizeCSVCell(it.Name), string(it.Category), neutralizeCSVCell(it.Store), neutralizeCSVCell(it.Model), neutralizeCSVCell(it.Price), it.Purchased, months, exp, neutralizeCSVCell(it.Notes)}
 		if err := w.Write(rec); err != nil {
 			return nil, err
 		}

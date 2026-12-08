@@ -213,3 +213,42 @@ func TestExportICSNoCRInjection(t *testing.T) {
 		t.Fatalf("injected SUMMARY line present: %q", ics)
 	}
 }
+
+func TestExportCSVNeutralizesFormulaLikeCells(t *testing.T) {
+	items := []Item{
+		{ID: "f1", Name: "=2+5+cmd|' /C calc'!A0", Category: CategoryOther, Store: "+SUM(A1:A9)", Model: "-2+3", Price: "@SUM(1+1)", Notes: "  =HYPERLINK(\"http://example.invalid\")"},
+		{ID: "n1", Name: "Blender", Category: CategoryWarranty, Store: "Denkiya", Price: "¥12,800", Notes: "kitchen"},
+	}
+	raw, err := ExportCSV(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(bytes.NewReader(raw)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var formulaRow, normalRow []string
+	for _, r := range records[1:] {
+		if strings.HasSuffix(r[0], "calc'!A0") || r[0] == "Blender" {
+			if r[0] == "Blender" {
+				normalRow = r
+			} else {
+				formulaRow = r
+			}
+		}
+	}
+	if formulaRow == nil || normalRow == nil {
+		t.Fatalf("rows not found in CSV: %q", raw)
+	}
+	for i, cell := range formulaRow {
+		if i == 1 || i == 5 || i == 6 || i == 7 {
+			continue // category, purchased, months, expires are not free-form
+		}
+		if !strings.HasPrefix(cell, "'") {
+			t.Errorf("formula-like cell %d = %q, want apostrophe-prefixed", i, cell)
+		}
+	}
+	if normalRow[0] != "Blender" || normalRow[2] != "Denkiya" || normalRow[4] != "¥12,800" || normalRow[8] != "kitchen" {
+		t.Errorf("normal row was altered: %v", normalRow)
+	}
+}
