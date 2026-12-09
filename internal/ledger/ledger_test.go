@@ -252,3 +252,54 @@ func TestExportCSVNeutralizesFormulaLikeCells(t *testing.T) {
 		t.Errorf("normal row was altered: %v", normalRow)
 	}
 }
+
+func TestExportCSVNeutralizesFullWidthAndNewlineFormulas(t *testing.T) {
+	// Same standard as HataBan's CSV export: Japanese spreadsheet
+	// locales may treat the full-width forms ＝ ＋ － ＠ as formula
+	// starters too, and a leading newline must not hide a formula
+	// character from the check.
+	items := []Item{
+		{ID: "f2", Name: "＝SUM(A1:A2)", Category: CategoryOther, Store: "＋SUM(A1:A2)", Model: "－2+3", Price: "＠SUM(1+1)", Notes: "\n=HYPERLINK(\"http://example.invalid\")"},
+		{ID: "f3", Name: " ＝SUM(A1:A2)", Category: CategoryOther},
+		{ID: "n2", Name: "掃除機", Category: CategoryWarranty, Store: "A＝B電気", Notes: "通常のメモ"},
+	}
+	raw, err := ExportCSV(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(bytes.NewReader(raw)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fullWidthRow, spacedRow, normalRow []string
+	for _, r := range records[1:] {
+		switch {
+		case strings.Contains(r[0], "掃除機"):
+			normalRow = r
+		case strings.Contains(r[0], " ＝"):
+			spacedRow = r
+		default:
+			fullWidthRow = r
+		}
+	}
+	if fullWidthRow == nil || spacedRow == nil || normalRow == nil {
+		t.Fatalf("rows not found in CSV: %q", raw)
+	}
+	for i, cell := range fullWidthRow {
+		if i == 1 || i == 5 || i == 6 || i == 7 {
+			continue // category, purchased, months, expires are not free-form
+		}
+		if cell == "" {
+			continue
+		}
+		if !strings.HasPrefix(cell, "'") {
+			t.Errorf("full-width/newline formula-like cell %d = %q, want apostrophe-prefixed", i, cell)
+		}
+	}
+	if !strings.HasPrefix(spacedRow[0], "'") {
+		t.Errorf("space + full-width formula cell = %q, want apostrophe-prefixed", spacedRow[0])
+	}
+	if normalRow[0] != "掃除機" || normalRow[2] != "A＝B電気" || normalRow[8] != "通常のメモ" {
+		t.Errorf("normal row was altered: %v", normalRow)
+	}
+}
