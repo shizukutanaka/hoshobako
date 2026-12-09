@@ -261,6 +261,68 @@ func TestWebImportBackupFailureLeavesLedgerUnchanged(t *testing.T) {
 	}
 }
 
+// Two imports within the same second must not collide on the backup
+// file name: the earlier backup is the only copy of the ledger as it
+// was before the first import, so the second backup has to take a
+// different name instead of silently replacing it.
+func TestBackupBeforeImportSameSecondKeepsBothBackups(t *testing.T) {
+	dataDir := t.TempDir()
+	st := &ledger.Store{Path: filepath.Join(dataDir, "hoshobako.json")}
+
+	ledgerA := []ledger.Item{
+		{ID: "a1", Name: "Ledger A item", Category: ledger.CategoryWarranty, Purchased: "2025-01-10", Months: 24},
+	}
+	ledgerB := []ledger.Item{
+		{ID: "b1", Name: "Ledger B item", Category: ledger.CategoryDocument, Expires: "2030-01-01"},
+	}
+	exportA, err := ledger.ExportJSON(ledgerA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportB, err := ledger.ExportJSON(ledgerB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.Save(ledgerA); err != nil {
+		t.Fatal(err)
+	}
+	name1, count1, err := backupBeforeImport(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count1 != len(ledgerA) {
+		t.Fatalf("first backup count = %d, want %d", count1, len(ledgerA))
+	}
+	if err := st.Save(ledgerB); err != nil {
+		t.Fatal(err)
+	}
+	name2, count2, err := backupBeforeImport(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count2 != len(ledgerB) {
+		t.Fatalf("second backup count = %d, want %d", count2, len(ledgerB))
+	}
+	if name1 == name2 {
+		t.Fatalf("both backups picked the same name %q", name1)
+	}
+	raw1, err := os.ReadFile(filepath.Join(dataDir, name1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(raw1, exportA) {
+		t.Fatalf("first backup no longer holds ledger A:\ngot:\n%s\nwant:\n%s", raw1, exportA)
+	}
+	raw2, err := os.ReadFile(filepath.Join(dataDir, name2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(raw2, exportB) {
+		t.Fatalf("second backup does not hold ledger B:\ngot:\n%s\nwant:\n%s", raw2, exportB)
+	}
+}
+
 func TestGuardAllowsLocalhostGet(t *testing.T) {
 	rec := doReq(t, testHandler(t), "GET", "/api/items", "127.0.0.1:8771", "", "")
 	if rec.Code != 200 {

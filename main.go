@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -100,11 +101,38 @@ func backupBeforeImport(st *ledger.Store) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	name := "backup-before-import-" + time.Now().Format("20060102-150405") + ".json"
-	if err := os.WriteFile(filepath.Join(st.Dir(), name), backup, 0o644); err != nil {
-		return "", 0, fmt.Errorf("could not back up the current ledger, import aborted: %w", err)
+	// The timestamp has one-second resolution, so two imports within
+	// the same second would pick the same backup name — and writing
+	// it would silently replace the earlier backup, destroying the
+	// only copy of the ledger as it was before the first import.
+	// Create the file exclusively instead: if a previous backup (a
+	// regular file) already sits at the name, take the next numbered
+	// name; anything else in the way aborts the import as before.
+	stamp := time.Now().Format("20060102-150405")
+	for n := 1; ; n++ {
+		name := "backup-before-import-" + stamp + ".json"
+		if n > 1 {
+			name = fmt.Sprintf("backup-before-import-%s-%d.json", stamp, n)
+		}
+		path := filepath.Join(st.Dir(), name)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				if info, serr := os.Stat(path); serr == nil && info.Mode().IsRegular() {
+					continue
+				}
+			}
+			return "", 0, fmt.Errorf("could not back up the current ledger, import aborted: %w", err)
+		}
+		if _, err := f.Write(backup); err != nil {
+			f.Close()
+			return "", 0, fmt.Errorf("could not back up the current ledger, import aborted: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return "", 0, fmt.Errorf("could not back up the current ledger, import aborted: %w", err)
+		}
+		return name, len(current), nil
 	}
-	return name, len(current), nil
 }
 
 // ---------- server ----------
