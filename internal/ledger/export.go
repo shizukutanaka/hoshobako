@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ExportJSON serialises items in Hoshobako's open interchange format
@@ -51,15 +52,18 @@ func ImportJSON(raw []byte) ([]Item, error) {
 
 // neutralizeCSVCell keeps a user-supplied cell from being read as a
 // formula when the CSV is opened in a spreadsheet: a cell whose first
-// non-blank character is one of = + - @ is prefixed with an
-// apostrophe, which spreadsheet apps treat as a text marker.
+// non-blank character is one of = + - @ (or their full-width forms,
+// which Japanese spreadsheet locales may treat the same way) is
+// prefixed with an apostrophe, which spreadsheet apps treat as a text
+// marker. This matches HataBan's CSV export standard.
 func neutralizeCSVCell(s string) string {
-	t := strings.TrimLeft(s, " \t\r")
+	t := strings.TrimLeft(s, " \t\r\n")
 	if t == "" {
 		return s
 	}
-	switch t[0] {
-	case '=', '+', '-', '@':
+	r, _ := utf8.DecodeRuneInString(t)
+	switch r {
+	case '=', '+', '-', '@', '＝', '＋', '－', '＠':
 		return "'" + s
 	}
 	return s
