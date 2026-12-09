@@ -159,6 +159,104 @@ func TestVersion1FileLoadsThroughLoadAndImportJSON(t *testing.T) {
 	}
 }
 
+func TestSaveRejectsItemsLoadWouldRefuse(t *testing.T) {
+	valid := Item{ID: "ok1", Name: "Milk", Category: CategoryFood, Expires: "2027-01-01"}
+	cases := map[string][]Item{
+		"missing name":     {{ID: "x1", Category: CategoryFood, Expires: "2027-01-01"}},
+		"unknown category": {{ID: "x2", Name: "Mystery", Category: "bogus", Expires: "2027-01-01"}},
+		"negative months":  {{ID: "x3", Name: "Washer", Category: CategoryWarranty, Purchased: "2026-01-01", Months: -1}},
+		"bad date":         {{ID: "x4", Name: "Milk", Category: CategoryFood, Expires: "01/01/2027"}},
+		"no expiry info":   {{ID: "x5", Name: "Milk", Category: CategoryFood}},
+		"empty ID":         {{Name: "Milk", Category: CategoryFood, Expires: "2027-01-01"}},
+		"duplicate IDs":    {valid, valid},
+	}
+	for name, bad := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := &Store{Path: filepath.Join(t.TempDir(), "hoshobako.json")}
+			if err := s.Save([]Item{valid}); err != nil {
+				t.Fatalf("seed Save: %v", err)
+			}
+			before, err := os.ReadFile(s.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Save(bad); err == nil {
+				t.Fatalf("Save(%+v) succeeded, want refusal", bad)
+			}
+			after, err := os.ReadFile(s.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Fatal("rejected Save modified the data file")
+			}
+			items, err := s.Load()
+			if err != nil {
+				t.Fatalf("Load after rejected Save: %v", err)
+			}
+			if len(items) != 1 || items[0].ID != "ok1" {
+				t.Fatalf("Load after rejected Save returned %+v", items)
+			}
+		})
+	}
+}
+
+func TestSaveLoadRoundTrip(t *testing.T) {
+	s := &Store{Path: filepath.Join(t.TempDir(), "hoshobako.json")}
+	want := []Item{
+		{ID: "a1", Name: "Milk", Category: CategoryFood, Expires: "2027-01-01"},
+		{ID: "b2", Name: "Washer", Category: CategoryWarranty, Purchased: "2026-01-01", Months: 24},
+		{ID: "c3", Name: "Passport", Category: CategoryDocument, Expires: "2030-05-01", Notes: "renew early"},
+	}
+	if err := s.Save(want); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := s.Load()
+	if err != nil {
+		t.Fatalf("Load after Save: %v", err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Load returned %d items, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("item %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	// An empty ledger is writable and readable too.
+	if err := s.Save([]Item{}); err != nil {
+		t.Fatalf("Save empty: %v", err)
+	}
+	if items, err := s.Load(); err != nil || len(items) != 0 {
+		t.Fatalf("Load after empty Save: items=%v err=%v", items, err)
+	}
+}
+
+func TestAddAssignsUniqueIDsAndRoundTrips(t *testing.T) {
+	s := &Store{Path: filepath.Join(t.TempDir(), "hoshobako.json")}
+	seen := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		saved, err := s.Add(Item{Name: "Item", Category: CategoryFood, Expires: "2027-01-01"})
+		if err != nil {
+			t.Fatalf("Add %d: %v", i, err)
+		}
+		if saved.ID == "" {
+			t.Fatalf("Add %d assigned an empty ID", i)
+		}
+		if seen[saved.ID] {
+			t.Fatalf("Add %d assigned duplicate ID %q", i, saved.ID)
+		}
+		seen[saved.ID] = true
+	}
+	items, err := s.Load()
+	if err != nil {
+		t.Fatalf("Load after Adds: %v", err)
+	}
+	if len(items) != 100 {
+		t.Fatalf("Load returned %d items, want 100", len(items))
+	}
+}
+
 func TestImportJSONRejectsDuplicateIDs(t *testing.T) {
 	raw := []byte(`{"version":1,"items":[{"id":"dup","name":"Milk","category":"food","expires":"2027-01-01"},{"id":"dup","name":"Bread","category":"food","expires":"2027-01-02"}]}`)
 	if _, err := ImportJSON(raw); err == nil {

@@ -95,9 +95,34 @@ func (s *Store) Load() ([]Item, error) {
 	return f.Items, nil
 }
 
+// validateWritable applies the same per-item checks Load enforces, so a
+// ledger written by Save can always be read back by Load. Save is the one
+// choke point every write path (Add, Update, Delete, import) flows
+// through, so the guard lives here rather than in each caller.
+func validateWritable(items []Item) error {
+	seen := make(map[string]bool, len(items))
+	for i := range items {
+		if err := items[i].Validate(); err != nil {
+			return fmt.Errorf("item %d (%q): %w", i, items[i].Name, err)
+		}
+		if items[i].ID == "" {
+			return fmt.Errorf("item %d has an empty ID", i)
+		}
+		if seen[items[i].ID] {
+			return fmt.Errorf("duplicate item ID %q at item %d", items[i].ID, i)
+		}
+		seen[items[i].ID] = true
+	}
+	return nil
+}
+
 // Save writes all items atomically (temp file + rename), so a crash or a
-// power cut mid-write can never truncate the ledger.
+// power cut mid-write can never truncate the ledger. Items that Load
+// would refuse are rejected before the file is touched.
 func (s *Store) Save(items []Item) error {
+	if err := validateWritable(items); err != nil {
+		return fmt.Errorf("refusing to save an unreadable ledger: %w", err)
+	}
 	f := fileFormat{Version: 1, Items: items}
 	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
@@ -120,7 +145,21 @@ func (s *Store) Add(it Item) (Item, error) {
 		return Item{}, err
 	}
 	now := time.Now().Format(time.RFC3339)
-	it.ID = NewID()
+	// Load requires IDs to be unique, so never hand out one that is
+	// already taken (ImportJSON checks generated IDs the same way).
+	existing := make(map[string]bool, len(items))
+	for _, other := range items {
+		existing[other.ID] = true
+	}
+	for attempts := 0; ; attempts++ {
+		it.ID = NewID()
+		if !existing[it.ID] {
+			break
+		}
+		if attempts >= 10 {
+			return Item{}, errors.New("could not allocate a unique item ID")
+		}
+	}
 	it.CreatedAt = now
 	it.UpdatedAt = now
 	items = append(items, it)
