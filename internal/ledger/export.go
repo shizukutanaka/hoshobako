@@ -19,6 +19,7 @@ func ExportJSON(items []Item) ([]byte, error) {
 
 // ImportJSON parses an exported (or backed-up) ledger file.
 func ImportJSON(raw []byte) ([]Item, error) {
+	raw = trimBOM(raw)
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return nil, errors.New("not a Hoshobako JSON file: file is null")
 	}
