@@ -45,6 +45,17 @@ type Item struct {
 
 const dateLayout = "2006-01-02"
 
+// maxMonths bounds the warranty length Validate accepts. ExpiryDate
+// adds Months to Purchased with time.AddDate, whose result silently
+// wraps around into the distant past once the total runs past the
+// range time arithmetic can represent (measured: 10^15 months lands
+// in a negative year, so the item shows as long expired). No real
+// warranty, document or contract runs anywhere near 100 years —
+// 1200 months also covers the classic 99-year lease — so anything
+// beyond that is rejected instead of computing a silently wrong
+// expiry date.
+const maxMonths = 1200
+
 // ParseDate parses a YYYY-MM-DD date.
 func ParseDate(s string) (time.Time, error) {
 	return time.ParseInLocation(dateLayout, s, time.Local)
@@ -123,6 +134,9 @@ func (it *Item) Validate() error {
 	}
 	if it.Months < 0 {
 		return errors.New("months must not be negative")
+	}
+	if it.Months > maxMonths {
+		return fmt.Errorf("months must be at most %d (100 years)", maxMonths)
 	}
 	if it.Photo != "" {
 		switch {
