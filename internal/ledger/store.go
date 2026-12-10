@@ -54,6 +54,16 @@ func (s *Store) Dir() string { return filepath.Dir(s.Path) }
 // PhotosDir returns the directory that holds receipt photos.
 func (s *Store) PhotosDir() string { return filepath.Join(s.Dir(), "photos") }
 
+// utf8BOM is the UTF-8 byte-order mark. Text editors on Windows —
+// the platform Hoshobako primarily targets — commonly prepend it
+// when saving a file, and the data file is promised to stay readable
+// plain JSON, so a hand-saved copy must not turn "corrupted" over
+// three bytes that carry no information. trimBOM removes it before
+// parsing; everything after it is validated exactly as before.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func trimBOM(raw []byte) []byte { return bytes.TrimPrefix(raw, utf8BOM) }
+
 // Load reads all items. A missing file is an empty ledger, not an error.
 func (s *Store) Load() ([]Item, error) {
 	raw, err := os.ReadFile(s.Path)
@@ -63,6 +73,7 @@ func (s *Store) Load() ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	raw = trimBOM(raw)
 	if len(raw) == 0 {
 		return []Item{}, nil
 	}
