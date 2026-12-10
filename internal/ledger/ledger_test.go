@@ -303,3 +303,32 @@ func TestExportCSVNeutralizesFullWidthAndNewlineFormulas(t *testing.T) {
 		t.Errorf("normal row was altered: %v", normalRow)
 	}
 }
+
+func TestValidatePhotoMustBePlainFileName(t *testing.T) {
+	base := Item{Name: "x", Category: CategoryWarranty, Expires: "2030-01-01"}
+	badPhotos := map[string]string{
+		"forward slash": "nested/photo.jpg",
+		"backslash":     `nested\photo.jpg`,
+		"dot":           ".",
+		"dot dot":       "..",
+		"absolute":      "/tmp/photo.jpg",
+	}
+	for name, photo := range badPhotos {
+		t.Run(name, func(t *testing.T) {
+			it := base
+			it.Photo = photo
+			err := it.Validate()
+			if err == nil {
+				t.Fatalf("Validate accepted photo %q", photo)
+			}
+			if !strings.Contains(err.Error(), "photo") {
+				t.Fatalf("Validate error = %q, want a photo-specific reason", err)
+			}
+		})
+	}
+	it := base
+	it.Photo = "abc123.jpg"
+	if err := it.Validate(); err != nil {
+		t.Fatalf("Validate rejected a plain photo file name: %v", err)
+	}
+}
