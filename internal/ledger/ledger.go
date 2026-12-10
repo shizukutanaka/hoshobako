@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -121,6 +123,16 @@ func (it *Item) Validate() error {
 	}
 	if it.Months < 0 {
 		return errors.New("months must not be negative")
+	}
+	if it.Photo != "" {
+		switch {
+		case filepath.IsAbs(it.Photo):
+			return fmt.Errorf("photo must be a file name, not an absolute path: %q", it.Photo)
+		case strings.ContainsAny(it.Photo, `/\`):
+			return fmt.Errorf("photo must be a plain file name, not a path: %q", it.Photo)
+		case it.Photo == "." || it.Photo == "..":
+			return fmt.Errorf("photo must be a file name, not %q", it.Photo)
+		}
 	}
 	if it.Expires == "" && it.Months == 0 {
 		return errors.New("set either an expiry date or a purchase date with a warranty length")

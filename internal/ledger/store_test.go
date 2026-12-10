@@ -263,3 +263,37 @@ func TestImportJSONRejectsDuplicateIDs(t *testing.T) {
 		t.Fatal("ImportJSON accepted duplicate IDs")
 	}
 }
+
+func TestPhotoPathRejectedByLoadAndImportJSON(t *testing.T) {
+	cases := map[string]string{
+		"forward slash": `{"version":1,"items":[{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01","photo":"nested/photo.jpg"}]}`,
+		"backslash":     `{"version":1,"items":[{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01","photo":"nested\\photo.jpg"}]}`,
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ImportJSON([]byte(raw)); err == nil {
+				t.Fatal("ImportJSON accepted a photo path")
+			}
+			if _, err := loadTestStore(t, raw).Load(); err == nil {
+				t.Fatal("Load accepted a photo path")
+			}
+		})
+	}
+}
+
+func TestPlainPhotoFileNameAcceptedByLoadAndImportJSON(t *testing.T) {
+	raw := `{"version":1,"items":[{"id":"ok1","name":"Milk","category":"food","expires":"2027-01-01","photo":"abc123.jpg"}]}`
+	imported, err := ImportJSON([]byte(raw))
+	if err != nil {
+		t.Fatalf("ImportJSON rejected a plain photo file name: %v", err)
+	}
+	loaded, err := loadTestStore(t, raw).Load()
+	if err != nil {
+		t.Fatalf("Load rejected a plain photo file name: %v", err)
+	}
+	for name, items := range map[string][]Item{"ImportJSON": imported, "Load": loaded} {
+		if len(items) != 1 || items[0].Photo != "abc123.jpg" {
+			t.Fatalf("%s returned %+v, want photo abc123.jpg", name, items)
+		}
+	}
+}
