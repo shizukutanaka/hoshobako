@@ -73,6 +73,9 @@ func (s *Store) Load() ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(raw) > MaxDataBytes {
+		return nil, fmt.Errorf("data file is corrupted: file is %d bytes, over the %d-byte limit", len(raw), MaxDataBytes)
+	}
 	raw = trimBOM(raw)
 	if len(raw) == 0 {
 		return []Item{}, nil
@@ -89,6 +92,9 @@ func (s *Store) Load() ([]Item, error) {
 	}
 	if f.Items == nil {
 		return []Item{}, nil
+	}
+	if len(f.Items) > MaxItems {
+		return nil, fmt.Errorf("data file is corrupted: %d items, over the %d-item limit", len(f.Items), MaxItems)
 	}
 	seen := make(map[string]bool, len(f.Items))
 	for i := range f.Items {
@@ -111,6 +117,9 @@ func (s *Store) Load() ([]Item, error) {
 // choke point every write path (Add, Update, Delete, import) flows
 // through, so the guard lives here rather than in each caller.
 func validateWritable(items []Item) error {
+	if len(items) > MaxItems {
+		return fmt.Errorf("%d items, over the %d-item limit", len(items), MaxItems)
+	}
 	seen := make(map[string]bool, len(items))
 	for i := range items {
 		if err := items[i].Validate(); err != nil {

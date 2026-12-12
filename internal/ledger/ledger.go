@@ -56,6 +56,22 @@ const dateLayout = "2006-01-02"
 // expiry date.
 const maxMonths = 1200
 
+// MaxItems bounds how many ledger entries a data file or import may
+// hold. Hoshobako is a personal warranty & expiry ledger: real usage
+// is orders of magnitude below ten thousand items, and every read path
+// (Load, ImportJSON) parses the whole file into memory, so an
+// unbounded item count also means unbounded memory use on a file the
+// app fully trusts. Anything past this is rejected as not-a-ledger.
+const MaxItems = 10000
+
+// MaxDataBytes bounds the byte size of the data file and of import
+// input. It matches the 10MiB the web add form already allows for a
+// request body (main.go's io.LimitReader(10<<20)), keeping the
+// on-disk format inside the same envelope the rest of the product
+// accepts, and keeping CLI imports — which read the file whole — from
+// slurping an arbitrarily large blob into memory.
+const MaxDataBytes = 10 << 20 // 10 MiB
+
 // ParseDate parses a YYYY-MM-DD date.
 func ParseDate(s string) (time.Time, error) {
 	return time.ParseInLocation(dateLayout, s, time.Local)
