@@ -78,7 +78,7 @@ and a `photos/` subfolder. Copy the folder and you have copied your ledger.
 Requires Go 1.22 or later. No third-party dependencies.
 
 ```
-go build -o hoshobako .
+go build -ldflags "-s -w" -o hoshobako .
 go test ./...
 ```
 
