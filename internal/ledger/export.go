@@ -19,6 +19,9 @@ func ExportJSON(items []Item) ([]byte, error) {
 
 // ImportJSON parses an exported (or backed-up) ledger file.
 func ImportJSON(raw []byte) ([]Item, error) {
+	if len(raw) > MaxDataBytes {
+		return nil, fmt.Errorf("not a Hoshobako JSON file: input is %d bytes, over the %d-byte limit", len(raw), MaxDataBytes)
+	}
 	raw = trimBOM(raw)
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return nil, errors.New("not a Hoshobako JSON file: file is null")
@@ -29,6 +32,9 @@ func ImportJSON(raw []byte) ([]Item, error) {
 	}
 	if f.Version != 1 {
 		return nil, fmt.Errorf("not a Hoshobako JSON file: unsupported format version %d", f.Version)
+	}
+	if len(f.Items) > MaxItems {
+		return nil, fmt.Errorf("not a Hoshobako JSON file: %d items, over the %d-item limit", len(f.Items), MaxItems)
 	}
 	for i := range f.Items {
 		if err := f.Items[i].Validate(); err != nil {
