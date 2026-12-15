@@ -364,3 +364,110 @@ func TestGuardAllowsMissingOrigin(t *testing.T) {
 		t.Fatalf("got 403 for missing origin, want non-403 (got %d)", rec.Code)
 	}
 }
+
+func TestWebICSExportRecordsTimestampAndCalendarStatus(t *testing.T) {
+	dataDir := t.TempDir()
+	st := &ledger.Store{Path: filepath.Join(dataDir, "hoshobako.json")}
+	if _, err := st.Add(ledger.Item{Name: "Milk", Category: ledger.CategoryFood, Expires: "2027-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+	h := (&server{store: st}).routes()
+
+	rec := doReq(t, h, "GET", "/api/export.ics", "127.0.0.1:8771", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("export status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "BEGIN:VCALENDAR") {
+		t.Fatalf("export response is not ICS: %q", rec.Body.String())
+	}
+	last, err := st.LastICSExportAt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last == "" {
+		t.Fatal("web ICS export did not record its timestamp")
+	}
+
+	rec = doReq(t, h, "GET", "/api/calendar-status", "127.0.0.1:8771", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("calendar status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var status struct {
+		Unreflected     int    `json:"unreflected"`
+		LastICSExportAt string `json:"last_ics_export_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.LastICSExportAt == "" {
+		t.Fatal("calendar status omitted the export timestamp")
+	}
+	if status.Unreflected != 0 {
+		t.Fatalf("unreflected immediately after export = %d, want 0", status.Unreflected)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	if _, err := st.Add(ledger.Item{Name: "Bread", Category: ledger.CategoryFood, Expires: "2027-01-02"}); err != nil {
+		t.Fatal(err)
+	}
+	rec = doReq(t, h, "GET", "/api/calendar-status", "127.0.0.1:8771", "", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Unreflected != 1 {
+		t.Fatalf("unreflected after adding one item = %d, want 1", status.Unreflected)
+	}
+}
+
+func TestCLIListShowsICSStaleness(t *testing.T) {
+	dataDir := t.TempDir()
+	st := &ledger.Store{Path: filepath.Join(dataDir, "hoshobako.json")}
+	if err := os.MkdirAll(st.PhotosDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Add(ledger.Item{Name: "Milk", Category: ledger.CategoryFood, Expires: "2027-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+
+	exe := buildHoshobako(t)
+	run := func(args ...string) (string, string, error) {
+		cmd := exec.Command(exe, args...)
+		cmd.Env = append(os.Environ(), "HOSHOBAKO_DATA_DIR="+dataDir)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+
+	stdout, stderr, err := run("list")
+	if err != nil {
+		t.Fatalf("list before export: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "calendar: no .ics export recorded; 1 item(s) unreflected") {
+		t.Fatalf("list before export missing unexported line:\n%s", stdout)
+	}
+
+	icsPath := filepath.Join(t.TempDir(), "reminders.ics")
+	if _, stderr, err := run("export", "ics", icsPath); err != nil {
+		t.Fatalf("export ics: %v\n%s", err, stderr)
+	}
+	stdout, stderr, err = run("list")
+	if err != nil {
+		t.Fatalf("list after export: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "calendar: 0 item(s) added or changed since the last .ics export") {
+		t.Fatalf("list after export missing up-to-date line:\n%s", stdout)
+	}
+
+	if _, stderr, err := run("add", "-name", "Bread", "-category", "food", "-expires", "2027-01-02"); err != nil {
+		t.Fatalf("add: %v\n%s", err, stderr)
+	}
+	stdout, stderr, err = run("due")
+	if err != nil {
+		t.Fatalf("due after add: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "calendar: 1 item(s) added or changed since the last .ics export") {
+		t.Fatalf("due after add missing stale count:\n%s", stdout)
+	}
+}
