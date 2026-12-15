@@ -71,7 +71,13 @@ hoshobako version
 | Linux | `$XDG_DATA_HOME/hoshobako/` or `~/.local/share/hoshobako/` |
 
 Set `HOSHOBAKO_DATA_DIR` to override. The folder holds `hoshobako.json`
-and a `photos/` subfolder. Copy the folder and you have copied your ledger.
+and a `photos/` subfolder.
+
+For a complete backup, copy the whole data folder — both `hoshobako.json`
+and `photos/`. The JSON records contain only photo file names; the image
+files themselves live in `photos/`, so copying the JSON alone does not
+preserve receipt photos. The same applies when restoring: restore the JSON
+ledger and copy the accompanying `photos/` folder as well.
 
 ## Build from source
 
@@ -86,9 +92,12 @@ go test ./...
 
 保証書・パスポート・免許・食品や薬の期限・契約の解約期限を、自分の
 パソコンの中だけで管理する台帳です。アカウントもクラウドもなく、
-データは自分のフォルダにある JSON ファイル1つだけ。書き出しは
-JSON / CSV / ICS に対応し、ICS を普段のカレンダーに入れれば、
-期限の30日前と7日前にカレンダーが知らせてくれます。
+データは自分のフォルダにある JSON ファイルと `photos/` フォルダに
+保存されます。JSON が持つのは写真のファイル名だけで、写真の実体は
+`photos/` にあるため、控えや復元では JSON だけでなく `photos/`
+フォルダごと写してください。書き出しは JSON / CSV / ICS に対応し、
+ICS を普段のカレンダーに入れれば、期限の30日前と7日前にカレンダーが
+知らせてくれます。
 
 ## License
 

@@ -41,6 +41,9 @@ type Item struct {
 	Notes     string   `json:"notes,omitempty"`
 	CreatedAt string   `json:"created_at"`
 	UpdatedAt string   `json:"updated_at"`
+	// CalendarChangedAt is the last time a field represented in the ICS
+	// export changed. It is optional so older ledger files remain valid.
+	CalendarChangedAt string `json:"calendar_changed_at,omitempty"`
 }
 
 const dateLayout = "2006-01-02"
@@ -214,4 +217,47 @@ func Due(items []Item, now time.Time, warnDays int) []Item {
 		}
 	}
 	return SortByExpiry(out)
+}
+
+// notificationRelevantChanged reports whether any field represented in
+// the ICS calendar export differs. Price, model and photo do not appear
+// in the export, so editing them alone does not make the calendar stale.
+func notificationRelevantChanged(a, b Item) bool {
+	return a.Name != b.Name ||
+		a.Category != b.Category ||
+		a.Store != b.Store ||
+		a.Purchased != b.Purchased ||
+		a.Months != b.Months ||
+		a.Expires != b.Expires ||
+		a.Notes != b.Notes
+}
+
+func timestampAfter(value string, reference time.Time) bool {
+	if value == "" {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil && t.After(reference)
+}
+
+// UnreflectedSinceICSExport counts items whose calendar representation is
+// not in the last ICS export: items added after that export, plus items
+// whose exported fields changed after it. If the ledger has never been
+// exported — or the timestamp cannot be understood — every item is
+// counted, because there is no evidence that any of them reached a calendar.
+func UnreflectedSinceICSExport(items []Item, lastICSExportAt string) int {
+	if lastICSExportAt == "" {
+		return len(items)
+	}
+	exportedAt, err := time.Parse(time.RFC3339Nano, lastICSExportAt)
+	if err != nil {
+		return len(items)
+	}
+	count := 0
+	for _, it := range items {
+		if timestampAfter(it.CreatedAt, exportedAt) || timestampAfter(it.CalendarChangedAt, exportedAt) {
+			count++
+		}
+	}
+	return count
 }

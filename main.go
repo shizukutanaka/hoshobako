@@ -326,8 +326,42 @@ func (s *server) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /api/export.json", export("hoshobako.json", "application/json", ledger.ExportJSON))
 	mux.HandleFunc("GET /api/export.csv", export("hoshobako.csv", "text/csv; charset=utf-8", ledger.ExportCSV))
-	mux.HandleFunc("GET /api/export.ics", export("hoshobako.ics", "text/calendar; charset=utf-8",
-		func(items []ledger.Item) ([]byte, error) { return ledger.ExportICS(items, time.Now()), nil }))
+	mux.HandleFunc("GET /api/export.ics", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		items, err := s.store.Load()
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		exportedAt := time.Now()
+		raw := ledger.ExportICS(items, exportedAt)
+		if err := s.store.MarkICSExported(exportedAt); err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="hoshobako.ics"`)
+		_, _ = w.Write(raw)
+	})
+	mux.HandleFunc("GET /api/calendar-status", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		items, err := s.store.Load()
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		last, err := s.store.LastICSExportAt()
+		if err != nil {
+			writeErr(w, 500, err)
+			return
+		}
+		writeJSON(w, 200, struct {
+			Unreflected     int    `json:"unreflected"`
+			LastICSExportAt string `json:"last_ics_export_at,omitempty"`
+		}{Unreflected: ledger.UnreflectedSinceICSExport(items, last), LastICSExportAt: last})
+	})
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -346,7 +380,7 @@ func (s *server) routes() http.Handler {
 			writeErr(w, 500, err)
 			return
 		}
-		if err := s.store.Save(items); err != nil {
+		if err := s.store.Replace(items); err != nil {
 			writeErr(w, 500, err)
 			return
 		}
@@ -491,6 +525,23 @@ func printItems(items []ledger.Item) {
 	}
 }
 
+func printCalendarStatusLine(st *ledger.Store, items []ledger.Item) error {
+	last, err := st.LastICSExportAt()
+	if err != nil {
+		return err
+	}
+	unreflected := ledger.UnreflectedSinceICSExport(items, last)
+	switch {
+	case unreflected == 0:
+		fmt.Println("calendar: 0 item(s) added or changed since the last .ics export")
+	case last == "":
+		fmt.Printf("calendar: no .ics export recorded; %d item(s) unreflected\n", unreflected)
+	default:
+		fmt.Printf("calendar: %d item(s) added or changed since the last .ics export\n", unreflected)
+	}
+	return nil
+}
+
 func cliList() error {
 	st, err := ledger.OpenStore()
 	if err != nil {
@@ -498,6 +549,9 @@ func cliList() error {
 	}
 	items, err := st.Load()
 	if err != nil {
+		return err
+	}
+	if err := printCalendarStatusLine(st, items); err != nil {
 		return err
 	}
 	printItems(items)
@@ -511,6 +565,9 @@ func cliDue() error {
 	}
 	items, err := st.Load()
 	if err != nil {
+		return err
+	}
+	if err := printCalendarStatusLine(st, items); err != nil {
 		return err
 	}
 	due := ledger.Due(items, time.Now(), warnDays)
@@ -547,6 +604,7 @@ func cliExport(args []string) error {
 	if err != nil {
 		return err
 	}
+	exportedAt := time.Now()
 	var raw []byte
 	switch format {
 	case "json":
@@ -554,16 +612,24 @@ func cliExport(args []string) error {
 	case "csv":
 		raw, err = ledger.ExportCSV(items)
 	case "ics":
-		raw = ledger.ExportICS(items, time.Now())
+		raw = ledger.ExportICS(items, exportedAt)
 	}
 	if err != nil {
 		return err
 	}
 	if file != "" {
-		return os.WriteFile(file, raw, 0o644)
+		if err := os.WriteFile(file, raw, 0o644); err != nil {
+			return err
+		}
+	} else {
+		if _, err := os.Stdout.Write(raw); err != nil {
+			return err
+		}
 	}
-	_, err = os.Stdout.Write(raw)
-	return err
+	if format == "ics" {
+		return st.MarkICSExported(exportedAt)
+	}
+	return nil
 }
 
 // cliImport restores the ledger from a JSON export (the counterpart of
@@ -591,7 +657,7 @@ func cliImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := st.Save(items); err != nil {
+	if err := st.Replace(items); err != nil {
 		return err
 	}
 	if backupName != "" {

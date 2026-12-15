@@ -102,7 +102,7 @@ const I18N = {
     name:"Name", category:"Category", store:"Store / issuer", model:"Model / serial", price:"Price", purchased:"Purchase date",
     months:"Warranty length (months)", expires:"Expiry date (overrides the two fields above)", photo:"Receipt photo", notes:"Notes",
     cancel:"Cancel", save:"Save", edit:"Edit", del:"Delete", addTitle:"Add item", editTitle:"Edit item",
-    total:"items", expired:"expired", soon:"within 30 days", ok:"covered",
+    total:"items", unreflected:"items not yet in the calendar", expired:"expired", soon:"within 30 days", ok:"covered",
     daysLeft:(d)=> d<0 ? `${-d} days overdue` : d===0 ? "expires today" : `${d} days left`,
     expiresOn:(d)=>"Expires "+d, purchasedOn:(d)=>"Bought "+d, allCats:"All categories",
     confirmDelete:"Delete this item?", confirmRestore:"Restore replaces the whole ledger with the backup file. Continue?",
@@ -113,7 +113,7 @@ const I18N = {
     name:"名前", category:"分類", store:"購入店 / 発行元", model:"型番 / シリアル", price:"価格", purchased:"購入日",
     months:"保証期間（か月）", expires:"期限日（上の2項目より優先）", photo:"レシート・保証書の写真", notes:"メモ",
     cancel:"キャンセル", save:"保存", edit:"編集", del:"削除", addTitle:"項目を追加", editTitle:"項目を編集",
-    total:"件", expired:"期限切れ", soon:"30日以内", ok:"有効",
+    total:"件", unreflected:"件がカレンダー未反映", expired:"期限切れ", soon:"30日以内", ok:"有効",
     daysLeft:(d)=> d<0 ? `${-d}日 超過` : d===0 ? "今日まで" : `あと${d}日`,
     expiresOn:(d)=>"期限 "+d, purchasedOn:(d)=>"購入 "+d, allCats:"すべての分類",
     confirmDelete:"この項目を削除しますか？", confirmRestore:"復元すると台帳全体がバックアップファイルで置き換わります。続けますか？",
@@ -121,6 +121,7 @@ const I18N = {
 };
 let lang = localStorage.getItem("hoshobako-lang") || ((navigator.language||"en").startsWith("ja") ? "ja" : "en");
 let items = [];
+let calendarStatus = {unreflected: 0};
 const $ = (id)=>document.getElementById(id);
 const t = ()=>I18N[lang];
 
@@ -142,7 +143,7 @@ function render(){
   for (const it of items) counts[it.status] = (counts[it.status]||0)+1;
   $("stats").innerHTML = "";
   const mk = (label, val)=>{ const d=document.createElement("div"); d.className="stat"; d.innerHTML=""; const b=document.createElement("b"); b.textContent=val; d.appendChild(b); d.appendChild(document.createTextNode(" "+label)); return d; };
-  $("stats").append(mk(t().total, items.length), mk(t().expired, counts.expired||0), mk(t().soon, counts.expiring||0), mk(t().ok, counts.ok||0));
+  $("stats").append(mk(t().total, items.length), mk(t().unreflected, calendarStatus.unreflected||0), mk(t().expired, counts.expired||0), mk(t().soon, counts.expiring||0), mk(t().ok, counts.ok||0));
   const list = $("list"); list.innerHTML = "";
   const shown = items.filter(it => (!fc || it.category===fc) && (!q || (it.name+" "+(it.store||"")+" "+(it.model||"")).toLowerCase().includes(q)));
   $("empty").hidden = shown.length>0;
@@ -171,7 +172,10 @@ function render(){
 }
 
 async function load(){
-  const r = await fetch("/api/items"); items = await r.json(); render();
+  const [itemsResp, statusResp] = await Promise.all([fetch("/api/items"), fetch("/api/calendar-status")]);
+  items = await itemsResp.json();
+  calendarStatus = await statusResp.json();
+  render();
 }
 
 function openForm(it){
@@ -210,7 +214,7 @@ $("addBtn").onclick = ()=>openForm(null);
 $("q").addEventListener("input", render);
 $("fcat").addEventListener("change", render);
 $("lang").addEventListener("change", ()=>{ lang=$("lang").value; localStorage.setItem("hoshobako-lang", lang); render(); });
-$("icsBtn").onclick = ()=>location.href="/api/export.ics";
+$("icsBtn").onclick = ()=>{ location.href="/api/export.ics"; setTimeout(load, 800); };
 $("csvBtn").onclick = ()=>location.href="/api/export.csv";
 $("jsonBtn").onclick = ()=>location.href="/api/export.json";
 $("importBtn").onclick = ()=>$("importFile").click();
