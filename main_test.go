@@ -231,6 +231,48 @@ func TestWebImportUploadsOriginalFileBytes(t *testing.T) {
 	}
 }
 
+func TestWriteEndpointsRejectInvalidUTF8(t *testing.T) {
+	raw := []byte(`{"name":"Bad `)
+	raw = append(raw, 0xff)
+	raw = append(raw, []byte(` Name","category":"food","expires":"2027-01-01"}`)...)
+
+	st := &ledger.Store{Path: filepath.Join(t.TempDir(), "hoshobako.json")}
+	h := (&server{store: st}).routes()
+	rec := doReq(t, h, "POST", "/api/items", "127.0.0.1:8771", "", string(raw))
+	if rec.Code != 400 {
+		t.Fatalf("POST status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "UTF-8") {
+		t.Fatalf("POST error = %q, want a UTF-8 reason", rec.Body.String())
+	}
+	items, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("POST saved invalid UTF-8 item: %+v", items)
+	}
+
+	existing := ledger.Item{ID: "existing", Name: "Good Name", Category: ledger.CategoryFood, Expires: "2027-01-01"}
+	if err := st.Save([]ledger.Item{existing}); err != nil {
+		t.Fatal(err)
+	}
+	rec = doReq(t, h, "PUT", "/api/items/existing", "127.0.0.1:8771", "", string(raw))
+	if rec.Code != 400 {
+		t.Fatalf("PUT status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "UTF-8") {
+		t.Fatalf("PUT error = %q, want a UTF-8 reason", rec.Body.String())
+	}
+	got, ok, err := st.Get("existing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || got.Name != existing.Name {
+		t.Fatalf("PUT changed the existing item: got %+v, ok=%v", got, ok)
+	}
+}
+
 func TestWebImportBackupFailureLeavesLedgerUnchanged(t *testing.T) {
 	dataDir := t.TempDir()
 	st := &ledger.Store{Path: filepath.Join(dataDir, "hoshobako.json")}

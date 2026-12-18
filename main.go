@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"hoshobako/internal/ledger"
 )
@@ -184,6 +186,17 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 	_, _ = io.WriteString(w, err.Error())
 }
 
+func decodeItemBody(body io.Reader, it *ledger.Item) error {
+	raw, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(raw) {
+		return errors.New("request body is not valid UTF-8")
+	}
+	return json.NewDecoder(bytes.NewReader(raw)).Decode(it)
+}
+
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +217,7 @@ func (s *server) routes() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var it ledger.Item
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&it); err != nil {
+		if err := decodeItemBody(r.Body, &it); err != nil {
 			writeErr(w, 400, err)
 			return
 		}
@@ -221,7 +234,7 @@ func (s *server) routes() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var it ledger.Item
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&it); err != nil {
+		if err := decodeItemBody(r.Body, &it); err != nil {
 			writeErr(w, 400, err)
 			return
 		}
