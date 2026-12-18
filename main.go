@@ -191,10 +191,14 @@ func decodeItemBody(body io.Reader, it *ledger.Item) error {
 	if err != nil {
 		return err
 	}
-	if !utf8.Valid(raw) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(it); err != nil {
+		return err
+	}
+	if !utf8.Valid(raw[:int(dec.InputOffset())]) {
 		return errors.New("request body is not valid UTF-8")
 	}
-	return json.NewDecoder(bytes.NewReader(raw)).Decode(it)
+	return nil
 }
 
 func (s *server) routes() http.Handler {
