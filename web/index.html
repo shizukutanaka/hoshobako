@@ -221,7 +221,7 @@ $("importBtn").onclick = ()=>$("importFile").click();
 $("importFile").addEventListener("change", async ()=>{
   const f = $("importFile").files[0]; if (!f) return;
   if (!confirm(t().confirmRestore)) return;
-  const r = await fetch("/api/import", {method:"POST", headers:{"Content-Type":"application/json"}, body: await f.text()});
+  const r = await fetch("/api/import", {method:"POST", headers:{"Content-Type":"application/json"}, body: await f.arrayBuffer()});
   if (!r.ok) alert(await r.text()); load();
 });
 load();

@@ -80,6 +80,27 @@ func TestImportJSONStillRejectsCorruptContentAfterBOM(t *testing.T) {
 	}
 }
 
+func TestInvalidUTF8RejectedByLoadAndImportJSON(t *testing.T) {
+	raw := []byte(`{"version":1,"items":[{"id":"a1","name":"Bad `)
+	raw = append(raw, 0xff)
+	raw = append(raw, []byte(` Name","category":"food","expires":"2027-01-01"}]}`)...)
+
+	p := filepath.Join(t.TempDir(), "hoshobako.json")
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&Store{Path: p}).Load(); err == nil {
+		t.Fatal("Load accepted invalid UTF-8")
+	} else if !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("Load error = %q, want a UTF-8 corruption reason", err)
+	}
+	if _, err := ImportJSON(raw); err == nil {
+		t.Fatal("ImportJSON accepted invalid UTF-8")
+	} else if !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("ImportJSON error = %q, want a UTF-8 format reason", err)
+	}
+}
+
 func TestValidateRejectsExcessiveMonths(t *testing.T) {
 	for _, m := range []int{1201, 100_000, 1_000_000_000_000_000, math.MaxInt64} {
 		it := Item{Name: "x", Category: CategoryWarranty, Purchased: "2025-01-01", Months: m}

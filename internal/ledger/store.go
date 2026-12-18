@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 )
 
 // Store is the on-disk ledger: one JSON file plus a photos/ directory.
@@ -75,6 +76,9 @@ func parseDataFile(raw []byte) (fileFormat, error) {
 	}
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return fileFormat{}, errors.New("data file is corrupted: file is null")
+	}
+	if !utf8.Valid(raw) {
+		return fileFormat{}, errors.New("data file is corrupted: file is not valid UTF-8")
 	}
 	var f fileFormat
 	if err := json.Unmarshal(raw, &f); err != nil {

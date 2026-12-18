@@ -222,6 +222,15 @@ func TestWebImportIntoEmptyLedgerHasNoBackup(t *testing.T) {
 	}
 }
 
+func TestWebImportUploadsOriginalFileBytes(t *testing.T) {
+	if !bytes.Contains(indexHTML, []byte("body: await f.arrayBuffer()")) {
+		t.Fatal("web import does not upload the original file bytes")
+	}
+	if bytes.Contains(indexHTML, []byte("body: await f.text()")) {
+		t.Fatal("web import UTF-8-decodes the backup before upload, replacing invalid bytes")
+	}
+}
+
 func TestWebImportBackupFailureLeavesLedgerUnchanged(t *testing.T) {
 	dataDir := t.TempDir()
 	st := &ledger.Store{Path: filepath.Join(dataDir, "hoshobako.json")}
