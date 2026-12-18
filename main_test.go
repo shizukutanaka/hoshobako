@@ -231,6 +231,29 @@ func TestWebImportUploadsOriginalFileBytes(t *testing.T) {
 	}
 }
 
+func TestWebLanguageStorageAccessIsGuarded(t *testing.T) {
+	guardedGet := []byte("function storageGet(key){\n  try { return localStorage.getItem(key); } catch(e) { return null; }\n}")
+	guardedSet := []byte("function storageSet(key, value){\n  try { localStorage.setItem(key, value); } catch(e) {}\n}")
+	for name, want := range map[string][]byte{
+		"guarded storage read":  guardedGet,
+		"guarded storage write": guardedSet,
+		"initial language read": []byte("let lang = storageGet(\"hoshobako-lang\")"),
+		"language change write": []byte("storageSet(\"hoshobako-lang\", lang)"),
+	} {
+		if !bytes.Contains(indexHTML, want) {
+			t.Errorf("web UI is missing %s", name)
+		}
+	}
+	for name, unwanted := range map[string][]byte{
+		"unguarded initial language read": []byte("let lang = localStorage.getItem("),
+		"unguarded language change write": []byte("localStorage.setItem(\"hoshobako-lang\", lang)"),
+	} {
+		if bytes.Contains(indexHTML, unwanted) {
+			t.Errorf("web UI still contains %s", name)
+		}
+	}
+}
+
 func TestWriteEndpointsRejectInvalidUTF8(t *testing.T) {
 	raw := []byte(`{"name":"Bad `)
 	raw = append(raw, 0xff)
