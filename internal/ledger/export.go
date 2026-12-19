@@ -29,6 +29,9 @@ func ImportJSON(raw []byte) ([]Item, error) {
 	if !utf8.Valid(raw) {
 		return nil, errors.New("not a Hoshobako JSON file: file is not valid UTF-8")
 	}
+	if err := ValidateJSONUnicodeEscapes(raw); err != nil {
+		return nil, fmt.Errorf("not a Hoshobako JSON file: %w", err)
+	}
 	var f fileFormat
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("not a Hoshobako JSON file: %w", err)

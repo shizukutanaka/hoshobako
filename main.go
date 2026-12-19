@@ -198,6 +198,9 @@ func decodeItemBody(body io.Reader, it *ledger.Item) error {
 	if !utf8.Valid(raw[:int(dec.InputOffset())]) {
 		return errors.New("request body is not valid UTF-8")
 	}
+	if err := ledger.ValidateJSONUnicodeEscapes(raw[:int(dec.InputOffset())]); err != nil {
+		return err
+	}
 	return nil
 }
 

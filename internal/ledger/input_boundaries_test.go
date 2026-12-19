@@ -101,6 +101,70 @@ func TestInvalidUTF8RejectedByLoadAndImportJSON(t *testing.T) {
 	}
 }
 
+func TestUnpairedUTF16SurrogateEscapeRejectedByLoadAndImportJSON(t *testing.T) {
+	cases := map[string]string{
+		"lone high surrogate":            `Bad \ud800 Name`,
+		"lone low surrogate":             `Bad \udc00 Name`,
+		"high surrogate then scalar":     `Bad \ud800A Name`,
+		"high surrogate then escape":     `Bad \ud800\n Name`,
+		"high surrogate then high again": `Bad \ud800\ud800\udc00 Name`,
+	}
+	for name, escaped := range cases {
+		t.Run(name, func(t *testing.T) {
+			raw := []byte(`{"version":1,"items":[{"id":"a1","name":"` + escaped + `","category":"food","expires":"2027-01-01"}]}`)
+
+			p := filepath.Join(t.TempDir(), "hoshobako.json")
+			if err := os.WriteFile(p, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := (&Store{Path: p}).Load(); err == nil {
+				t.Fatal("Load accepted an unpaired UTF-16 surrogate escape")
+			} else if !strings.Contains(err.Error(), "surrogate") {
+				t.Fatalf("Load error = %q, want a surrogate corruption reason", err)
+			}
+			if _, err := ImportJSON(raw); err == nil {
+				t.Fatal("ImportJSON accepted an unpaired UTF-16 surrogate escape")
+			} else if !strings.Contains(err.Error(), "surrogate") {
+				t.Fatalf("ImportJSON error = %q, want a surrogate format reason", err)
+			}
+		})
+	}
+}
+
+func TestValidUnicodeEscapesStillLoadAndImport(t *testing.T) {
+	cases := []struct {
+		name    string
+		escaped string
+		want    string
+	}{
+		{"paired surrogate", `Bad \ud800\udc00 Name`, "Bad 𐀀 Name"},
+		{"replacement character", `Bad \ufffd Name`, "Bad � Name"},
+		{"escaped backslash before u", `Bad \\ud800 Name`, `Bad \ud800 Name`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(`{"version":1,"items":[{"id":"a1","name":"` + tc.escaped + `","category":"food","expires":"2027-01-01"}]}`)
+			p := filepath.Join(t.TempDir(), "hoshobako.json")
+			if err := os.WriteFile(p, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := (&Store{Path: p}).Load()
+			if err != nil {
+				t.Fatalf("Load rejected valid Unicode escapes: %v", err)
+			}
+			imported, err := ImportJSON(raw)
+			if err != nil {
+				t.Fatalf("ImportJSON rejected valid Unicode escapes: %v", err)
+			}
+			for label, items := range map[string][]Item{"Load": loaded, "ImportJSON": imported} {
+				if len(items) != 1 || items[0].Name != tc.want {
+					t.Fatalf("%s returned name %q, want %q", label, items[0].Name, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateRejectsExcessiveMonths(t *testing.T) {
 	for _, m := range []int{1201, 100_000, 1_000_000_000_000_000, math.MaxInt64} {
 		it := Item{Name: "x", Category: CategoryWarranty, Purchased: "2025-01-01", Months: m}

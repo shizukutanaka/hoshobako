@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 	"unicode/utf8"
 )
@@ -66,6 +67,66 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 func trimBOM(raw []byte) []byte { return bytes.TrimPrefix(raw, utf8BOM) }
 
+var errUnpairedSurrogate = errors.New("JSON string contains an unpaired UTF-16 surrogate escape")
+
+func ValidateJSONUnicodeEscapes(raw []byte) error {
+	inString := false
+	pendingHighSurrogate := false
+	for i := 0; i < len(raw); i++ {
+		if !inString {
+			if raw[i] == '"' {
+				inString = true
+				pendingHighSurrogate = false
+			}
+			continue
+		}
+		switch raw[i] {
+		case '"':
+			if pendingHighSurrogate {
+				return errUnpairedSurrogate
+			}
+			inString = false
+		case '\\':
+			if i+1 >= len(raw) {
+				return nil
+			}
+			if raw[i+1] != 'u' {
+				if pendingHighSurrogate {
+					return errUnpairedSurrogate
+				}
+				i++
+				continue
+			}
+			if i+6 > len(raw) {
+				return nil
+			}
+			value64, err := strconv.ParseUint(string(raw[i+2:i+6]), 16, 32)
+			if err != nil {
+				return nil
+			}
+			value := int(value64)
+			switch {
+			case 0xD800 <= value && value <= 0xDBFF:
+				if pendingHighSurrogate {
+					return errUnpairedSurrogate
+				}
+				pendingHighSurrogate = true
+			case 0xDC00 <= value && value <= 0xDFFF:
+				if !pendingHighSurrogate {
+					return errUnpairedSurrogate
+				}
+				pendingHighSurrogate = false
+			default:
+				if pendingHighSurrogate {
+					return errUnpairedSurrogate
+				}
+			}
+			i += 5
+		}
+	}
+	return nil
+}
+
 func parseDataFile(raw []byte) (fileFormat, error) {
 	if len(raw) > MaxDataBytes {
 		return fileFormat{}, fmt.Errorf("data file is corrupted: file is %d bytes, over the %d-byte limit", len(raw), MaxDataBytes)
@@ -79,6 +140,9 @@ func parseDataFile(raw []byte) (fileFormat, error) {
 	}
 	if !utf8.Valid(raw) {
 		return fileFormat{}, errors.New("data file is corrupted: file is not valid UTF-8")
+	}
+	if err := ValidateJSONUnicodeEscapes(raw); err != nil {
+		return fileFormat{}, fmt.Errorf("data file is corrupted: %w", err)
 	}
 	var f fileFormat
 	if err := json.Unmarshal(raw, &f); err != nil {
